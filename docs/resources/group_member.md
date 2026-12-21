@@ -40,7 +40,7 @@ resource "googleworkspace_group_member" "alice" {
 
 ### Read-Only
 
-- `id` (String) Composite ID, `<group_id>/<member_id>`. Used for import.
+- `id` (String) Composite ID, `<group_id>/<member_id>`. Import with `<group_id>/<member_id>` or `<group_id>/<email>`.
 - `member_id` (String) Immutable ID of the member.
 - `type` (String) Type of member: `USER`, `GROUP`, `EXTERNAL`, or `CUSTOMER`.
 
@@ -51,6 +51,7 @@ Import is supported using the following syntax:
 The [`terraform import` command](https://developer.hashicorp.com/terraform/cli/commands/import) can be used, for example:
 
 ```shell
-# Imported as "<group_id>/<member_id>".
+# Imported as "<group_id>/<member_id>" or "<group_id>/<email>".
 terraform import googleworkspace_group_member.alice 01234567890abcde/11223344556677
+terraform import googleworkspace_group_member.alice 01234567890abcde/alice@example.org
 ```

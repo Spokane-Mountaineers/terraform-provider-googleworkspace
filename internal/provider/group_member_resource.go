@@ -54,7 +54,7 @@ func (r *groupMemberResource) Schema(_ context.Context, _ resource.SchemaRequest
 			"id": schema.StringAttribute{
 				Computed:            true,
 				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
-				MarkdownDescription: "Composite ID, `<group_id>/<member_id>`. Used for import.",
+				MarkdownDescription: "Composite ID, `<group_id>/<member_id>`. Import with `<group_id>/<member_id>` or `<group_id>/<email>`.",
 			},
 			"group_id": schema.StringAttribute{
 				Required:            true,
@@ -153,7 +153,7 @@ func (r *groupMemberResource) Read(ctx context.Context, req resource.ReadRequest
 		return
 	}
 
-	m, err := r.client.Directory.Members.Get(groupID, key).Context(ctx).Do()
+	m, err := readMember(ctx, r.client.Directory, groupID, key, state.Email.ValueString())
 	if err != nil {
 		if isNotFound(err) {
 			resp.State.RemoveResource(ctx)
@@ -232,6 +232,17 @@ func memberKey(id, email string) (groupID, key string, ok bool) {
 		return "", "", false
 	}
 	return groupID, key, true
+}
+
+// readMember gets a membership by key, the saved member ID or an imported email.
+// Google can later move a membership to another member ID (seen when the member
+// was added before its user existed), so on a 404 it looks the member up by email.
+func readMember(ctx context.Context, svc *admin.Service, groupID, key, email string) (*admin.Member, error) {
+	m, err := svc.Members.Get(groupID, key).Context(ctx).Do()
+	if err == nil || !isNotFound(err) || email == "" || strings.EqualFold(key, email) {
+		return m, err
+	}
+	return findMember(ctx, svc, groupID, email)
 }
 
 // findMember looks up a group's member by email. Some addresses never resolve

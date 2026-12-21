@@ -39,6 +39,7 @@ func TestMemberKey(t *testing.T) {
 	}{
 		{"01grp/02mbr", "a@example.org", "01grp", "02mbr", true},
 		{"01grp/", "a@example.org", "01grp", "a@example.org", true},
+		{"01grp/a@example.org", "", "01grp", "a@example.org", true},
 		{"01grp/", "", "", "", false},
 		{"noslash", "a@example.org", "", "", false},
 		{"/02mbr", "a@example.org", "", "", false},
@@ -87,5 +88,49 @@ func TestFindMember(t *testing.T) {
 	}
 	if _, err := findMember(ctx, svc, "01grp", "absent@example.org"); !isNotFound(err) {
 		t.Errorf("findMember(absent) error = %v, want a 404", err)
+	}
+}
+
+func TestReadMember(t *testing.T) {
+	t.Parallel()
+
+	// The saved member ID is stale: Google moved the membership to ID 9.
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/admin/directory/v1/groups/01grp/members/9", "/admin/directory/v1/groups/01grp/members/moved@example.org":
+			_, _ = io.WriteString(w, `{"id":"9","email":"moved@example.org"}`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":{"code":404,"message":"Resource Not Found: memberKey"}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	ctx := context.Background()
+	svc, err := admin.NewService(ctx, option.WithEndpoint(srv.URL+"/"), option.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name, key, email string
+		wantID           string
+	}{
+		{"current id", "9", "moved@example.org", "9"},
+		{"stale id", "1", "moved@example.org", "9"},
+		{"imported email", "moved@example.org", "", "9"},
+	}
+	for _, tt := range tests {
+		m, err := readMember(ctx, svc, "01grp", tt.key, tt.email)
+		if err != nil || m.Id != tt.wantID {
+			t.Errorf("%s: readMember = %+v, %v; want id %q", tt.name, m, err, tt.wantID)
+		}
+	}
+
+	for _, tt := range []struct{ key, email string }{{"1", ""}, {"1", "gone@example.org"}} {
+		if _, err := readMember(ctx, svc, "01grp", tt.key, tt.email); !isNotFound(err) {
+			t.Errorf("readMember(%q, %q) error = %v, want a 404", tt.key, tt.email, err)
+		}
 	}
 }
